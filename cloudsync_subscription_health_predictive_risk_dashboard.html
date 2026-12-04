@@ -1,0 +1,1714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudSync — Subscription Health & Predictive Risk Dashboard</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js & PapaParse via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <!-- Inter Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #FFFFFF;
+      color: #0F172A;
+    }
+    .corp-card {
+      background-color: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+    .drop-zone {
+      border: 1.5px dashed #CBD5E1;
+      transition: all 0.18s ease;
+    }
+    .drop-zone.drag-active {
+      border-color: #2563EB;
+      background-color: #EFF6FF;
+    }
+    .heatmap-cell {
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+      cursor: pointer;
+    }
+    .heatmap-cell:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
+    }
+    .heatmap-cell.selected {
+      outline: 2.5px solid #0F172A;
+      outline-offset: -2px;
+    }
+    /* Custom Range Slider */
+    input[type="range"] {
+      accent-color: #0F172A;
+      cursor: pointer;
+    }
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+    }
+    th.sortable:hover {
+      background-color: #F1F5F9;
+    }
+  </style>
+</head>
+<body class="bg-white text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Main Executive Container -->
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-4">
+
+    <!-- 1. GLOBAL HEADER & SYNCHRONIZED FILTERS -->
+    <header class="corp-card px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <!-- CloudSync Emblem -->
+        <div class="w-10 h-10 rounded-lg bg-slate-900 flex items-center justify-center text-white shrink-0">
+          <svg class="w-5 h-5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 14l2 2 4-4" stroke="#16A34A" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+              CloudSync &mdash; Subscription Health &amp; Predictive Risk Dashboard
+            </h1>
+            <span id="modeBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-300">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+              Awaiting CSV Upload
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Executive Q3 Churn Diagnostic &amp; Q4 Predictive Risk Engine
+          </p>
+        </div>
+      </div>
+
+      <!-- Synchronized Global Filters (Across Both Tabs) -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex items-center gap-1.5">
+          <label for="globalRegionFilter" class="text-xs font-semibold text-slate-600">Region:</label>
+          <select id="globalRegionFilter" class="text-xs font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer">
+            <option value="All">All Regions</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <label for="globalTierFilter" class="text-xs font-semibold text-slate-600">Product Tier:</label>
+          <select id="globalTierFilter" class="text-xs font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer">
+            <option value="All">All Tiers</option>
+          </select>
+        </div>
+
+        <button id="resetFiltersBtn" type="button" class="hidden text-xs font-semibold text-blue-600 hover:text-blue-800 px-2 py-1.5 underline cursor-pointer">
+          Reset Slicers
+        </button>
+      </div>
+    </header>
+
+    <!-- DRAG-AND-DROP CSV UPLOAD PORTAL -->
+    <section aria-label="CSV Ingestion Portal" class="corp-card p-3.5">
+      <div id="dropZone" class="drop-zone rounded-lg px-4 py-3 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 shadow-xs">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold text-slate-900">Drag &amp; Drop Q3 Transaction CSV Here</span>
+              <span class="text-xs text-slate-400">or</span>
+              <button id="browseCsvBtn" type="button" class="text-xs font-bold text-blue-600 hover:text-blue-800 underline cursor-pointer">
+                Browse File
+              </button>
+              <input type="file" id="csvFileInput" accept=".csv,text/csv" class="hidden" />
+            </div>
+            <!-- Detected Schema & Scoring Mode Indicator -->
+            <div id="schemaIndicator" class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+              <span>Auto-maps flexible headers: <code class="text-slate-700">Customer_ID</code>, <code class="text-slate-700">Region</code>, <code class="text-slate-700">Product_Tier/Plan</code>, <code class="text-slate-700">Status</code>, <code class="text-slate-700">Tenure_Days</code>, <code class="text-slate-700">Usage_Score</code>, <code class="text-slate-700">Monthly_Revenue</code>, <code class="text-slate-700">Support_Tickets</code>, <code class="text-slate-700">Signup_Date</code>.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sample Data Controls -->
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button id="loadSampleBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition cursor-pointer">
+            Load Sample 105-Record Q3 Data
+          </button>
+          <a id="downloadSampleLink" href="#" class="text-xs font-semibold text-slate-600 hover:text-slate-900 underline px-1.5 py-1">
+            Download Sample CSV
+          </a>
+        </div>
+      </div>
+
+      <!-- Inline Upload Feedback Alert (Hidden by default) -->
+      <div id="uploadAlert" class="hidden mt-2.5 px-3 py-2 rounded-lg text-xs font-medium border flex items-center justify-between">
+        <span id="uploadAlertMsg"></span>
+        <button type="button" onclick="document.getElementById('uploadAlert').classList.add('hidden')" class="ml-3 font-bold opacity-70 hover:opacity-100">&times;</button>
+      </div>
+    </section>
+
+    <!-- EMPTY STATE PROMPT (Shown before CSV upload or Sample Load) -->
+    <section id="emptyStatePanel" class="corp-card p-10 text-center space-y-3">
+      <div class="w-12 h-12 rounded-full bg-slate-100 border border-slate-200 mx-auto flex items-center justify-center text-slate-600">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      </div>
+      <h2 class="text-base font-bold text-slate-900">No Active Q3 Dataset Loaded</h2>
+      <p class="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
+        Upload your Q3 transaction extract (<code>.csv</code>) above to compute real-time retention diagnostics and individual customer churn risk scores, or preview the engine immediately using the 105-record Q3 benchmark dataset.
+      </p>
+      <div class="pt-1 flex items-center justify-center gap-3">
+        <button type="button" onclick="document.getElementById('browseCsvBtn').click()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
+          Upload Q3 CSV File
+        </button>
+        <button type="button" onclick="document.getElementById('loadSampleBtn').click()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 cursor-pointer">
+          Load Sample 105-Record Q3 Data
+        </button>
+      </div>
+    </section>
+
+    <!-- MAIN WORKSPACE (Hidden until dataset is loaded) -->
+    <main id="dashboardWorkspace" class="hidden space-y-4">
+
+      <!-- 2. CLEAN TWO-TAB NAVIGATION -->
+      <nav aria-label="Dashboard Views" class="flex items-center justify-between border-b border-slate-200">
+        <div class="flex items-center gap-1">
+          <button id="tabBtn1" type="button" onclick="switchTab(1)"
+            class="px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-slate-900 text-slate-900 transition cursor-pointer">
+            Tab 1: Q3 Churn Diagnostic
+          </button>
+          <button id="tabBtn2" type="button" onclick="switchTab(2)"
+            class="px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition cursor-pointer">
+            Tab 2: Predictive Churn &amp; Risk Scoring
+          </button>
+        </div>
+        <div id="scopeCountLabel" class="hidden sm:block text-xs text-slate-500 font-medium pb-1">
+          Active Scope: 105 records
+        </div>
+      </nav>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 1: Q3 CHURN DIAGNOSTIC (HISTORICAL EVIDENCE)                      -->
+      <!-- ===================================================================== -->
+      <section id="tabPanel1" class="space-y-4">
+
+        <!-- 4 Executive KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <!-- KPI 1: Gross Q3 Sign-Ups -->
+          <div class="corp-card p-4 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Gross Q3 Sign-Ups</span>
+              <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-100 text-slate-700 border border-slate-200">Cohort Volume</span>
+            </div>
+            <div class="my-2 flex items-baseline gap-2">
+              <span id="t1GrossSignups" class="text-3xl font-extrabold text-slate-900">0</span>
+              <span id="t1GrossMrr" class="text-xs font-medium text-slate-500">$0 gross MRR</span>
+            </div>
+            <p id="t1GrossContext" class="text-[11px] text-slate-500 leading-snug">
+              Gross acquisition volume must be evaluated net of immediate Q3 cancellations.
+            </p>
+          </div>
+
+          <!-- KPI 2: Total Cancellations & Overall Churn Rate (%) -->
+          <div class="corp-card p-4 flex flex-col justify-between border-l-4 border-l-[#DC2626]">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Total Cancellations</span>
+              <span id="t1ChurnRateBadge" class="px-2 py-0.5 text-xs font-bold rounded bg-red-50 text-[#DC2626] border border-red-200">0.0% Churn</span>
+            </div>
+            <div class="my-2 flex items-baseline gap-2">
+              <span id="t1CanceledCount" class="text-3xl font-extrabold text-[#DC2626]">0</span>
+              <span id="t1LostMrr" class="text-xs font-semibold text-[#DC2626]">-$0 lost MRR</span>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-snug">
+              Users marked Canceled/Churned within the active Q3 filtered cohort.
+            </p>
+          </div>
+
+          <!-- KPI 3: Net Active Users Added -->
+          <div class="corp-card p-4 flex flex-col justify-between border-l-4 border-l-[#16A34A]">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Net Active Users Added</span>
+              <span id="t1NetRetentionBadge" class="px-2 py-0.5 text-xs font-bold rounded bg-emerald-50 text-[#16A34A] border border-emerald-200">0.0% Efficiency</span>
+            </div>
+            <div class="my-2 flex items-baseline gap-2">
+              <span id="t1NetActiveCount" class="text-3xl font-extrabold text-[#16A34A]">0</span>
+              <span id="t1NetMrr" class="text-xs font-semibold text-[#16A34A]">+$0 net MRR</span>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-snug">
+              Gross Sign-Ups minus Cancellations &mdash; true net subscriber expansion.
+            </p>
+          </div>
+
+          <!-- KPI 4: Highest-Risk Segment -->
+          <div class="corp-card p-4 flex flex-col justify-between bg-red-50/30 border-red-200">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-[#DC2626]">Highest-Risk Segment</span>
+              <span class="px-2 py-0.5 text-[10px] font-extrabold uppercase rounded bg-[#DC2626] text-white">Hotspot</span>
+            </div>
+            <div class="my-1.5">
+              <div id="t1HotspotName" class="text-lg font-extrabold text-slate-900 leading-tight">&mdash;</div>
+              <div id="t1HotspotMetric" class="text-xs font-bold text-[#DC2626] mt-0.5">0.0% Churn (0 / 0)</div>
+            </div>
+            <p class="text-[11px] text-slate-600 leading-snug">
+              Tier + Region segment exhibiting maximum empirical cancellation rate.
+            </p>
+          </div>
+        </div>
+
+        <!-- Middle Analytical Grid: Heatmap Matrix + Leaky Bucket Combo Chart -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+          <!-- Churn Hotspot Heatmap Matrix (5 cols) -->
+          <div class="corp-card p-4 lg:col-span-5 flex flex-col justify-between">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-3">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">Churn Hotspot Heatmap Matrix</h2>
+                  <p class="text-[11px] text-slate-500">Product Tier vs. Region &mdash; Click any cell to toggle drill-down</p>
+                </div>
+                <div class="flex items-center gap-1 text-[10px] font-bold shrink-0">
+                  <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-[#16A34A] border border-emerald-200">&lt;40%</span>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-50 text-[#D97706] border border-amber-200">40–69%</span>
+                  <span class="px-1.5 py-0.5 rounded bg-red-50 text-[#DC2626] border border-red-200">&ge;70%</span>
+                </div>
+              </div>
+
+              <div id="t1HeatmapWrapper" class="overflow-x-auto">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+
+            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Cell Metric: <strong class="text-slate-700">Churned / Total Sign-Ups</strong></span>
+              <span id="t1HeatmapSelectionNote" class="font-semibold text-blue-600">All segments shown</span>
+            </div>
+          </div>
+
+          <!-- Leaky Bucket Trend Chart (7 cols) -->
+          <div class="corp-card p-4 lg:col-span-7 flex flex-col justify-between">
+            <div>
+              <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">Leaky Bucket Trend: Q3 New Sign-Ups vs. Cancellations</h2>
+                  <p id="t1TrendSubtitle" class="text-[11px] text-slate-500">Exposing why rising top-of-funnel sign-ups mask deteriorating net retention</p>
+                </div>
+              </div>
+              <div class="relative w-full h-[250px]">
+                <canvas id="leakyBucketCanvas"></canvas>
+              </div>
+            </div>
+
+            <div id="t1TrendTakeaway" class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-600">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Q4 Budget Decision Banner -->
+        <div class="corp-card p-4 bg-slate-900 text-white border-slate-800">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span id="t1VerdictBadge" class="px-2.5 py-1 rounded text-xs font-extrabold uppercase tracking-wide bg-[#DC2626] text-white">
+                Q4 Budget Decision: Hold 50% Increase &amp; Reallocate Spend
+              </span>
+              <span class="text-xs font-medium text-slate-300">Executive Guidance (CEO &bull; CFO &bull; CMO)</span>
+            </div>
+            <button type="button" onclick="switchTab(2)" class="text-xs font-bold text-blue-400 hover:text-blue-300 underline cursor-pointer">
+              Simulate Q4 Reallocation Impact in Tab 2 &rarr;
+            </button>
+          </div>
+          <div id="t1ExecutiveBannerGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-200">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 2: PREDICTIVE CHURN & RISK SCORING                                -->
+      <!-- ===================================================================== -->
+      <section id="tabPanel2" class="hidden space-y-4">
+
+        <!-- Top Grid: Methodology & What-If Sliders (7 cols) + Risk Distribution & Revenue at Risk (5 cols) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+          <!-- Risk Score Methodology & Interactive "What-If" Simulator Panel (7 cols) -->
+          <div class="corp-card p-4 lg:col-span-7 flex flex-col justify-between space-y-3">
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">Predictive Churn Scoring &amp; Q4 Budget Reallocation Simulator</h2>
+                  <p class="text-[11px] text-slate-500">Adjust scoring weights and simulate shifting Q4 acquisition spend into onboarding/retention</p>
+                </div>
+                <span id="scoringModeBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                  Full Behavioral + Empirical Model
+                </span>
+              </div>
+
+              <!-- Weight Sliders (Auto-Normalized to 100%) -->
+              <div class="mt-3">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Risk Model Factor Weights (Auto-Normalized to 100%)</span>
+                  <span id="fallbackModeNotice" class="hidden text-[11px] font-semibold text-[#D97706]">
+                    Categorical-Only CSV: Using Empirical Bayes Segment Probability
+                  </span>
+                </div>
+
+                <div id="weightSlidersGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <!-- Slider 1: Segment Empirical Churn Weight -->
+                  <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <div class="flex justify-between text-xs font-semibold mb-1">
+                      <span class="text-slate-700">Segment Churn</span>
+                      <span id="wLabelSegment" class="font-bold text-slate-900">40%</span>
+                    </div>
+                    <input id="weightSegment" type="range" min="10" max="100" value="40" class="w-full h-1.5" />
+                    <p class="text-[10px] text-slate-500 mt-1">Region &times; Tier historical rate</p>
+                  </div>
+
+                  <!-- Slider 2: Low Usage / Engagement Weight -->
+                  <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <div class="flex justify-between text-xs font-semibold mb-1">
+                      <span class="text-slate-700">Low Usage Score</span>
+                      <span id="wLabelUsage" class="font-bold text-slate-900">35%</span>
+                    </div>
+                    <input id="weightUsage" type="range" min="0" max="100" value="35" class="w-full h-1.5" />
+                    <p class="text-[10px] text-slate-500 mt-1">Inverse product engagement</p>
+                  </div>
+
+                  <!-- Slider 3: Short Tenure & Support Friction Weight -->
+                  <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <div class="flex justify-between text-xs font-semibold mb-1">
+                      <span class="text-slate-700">Tenure &amp; Tickets</span>
+                      <span id="wLabelFriction" class="font-bold text-slate-900">25%</span>
+                    </div>
+                    <input id="weightFriction" type="range" min="0" max="100" value="25" class="w-full h-1.5" />
+                    <p class="text-[10px] text-slate-500 mt-1">Early onboarding &amp; tickets</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Q4 Budget Reallocation Simulator -->
+            <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <label for="reallocationSlider" class="text-xs font-bold text-slate-900">
+                    What-If: Reallocate Q4 Acquisition Budget to Retention &amp; Onboarding:
+                    <span id="reallocationPctLabel" class="ml-1 px-2 py-0.5 rounded bg-slate-900 text-white font-extrabold">20%</span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <label for="simTargetRegion" class="text-[11px] font-semibold text-slate-600">Target Scope:</label>
+                  <select id="simTargetRegion" class="text-xs font-semibold bg-white border border-slate-300 rounded-md px-2 py-1 text-slate-900 cursor-pointer">
+                    <option value="HOTSPOT">Highest-Churn Hotspot Only</option>
+                    <option value="ALL">All Active Regions</option>
+                  </select>
+                </div>
+              </div>
+
+              <input id="reallocationSlider" type="range" min="0" max="50" step="5" value="20" class="w-full h-2" />
+
+              <!-- Simulated Executive Outcomes -->
+              <div class="grid grid-cols-3 gap-2.5 pt-1">
+                <div class="bg-white border border-slate-200 rounded-md p-2 text-center">
+                  <div class="text-[10px] font-bold uppercase text-slate-500">Saved Active Users</div>
+                  <div id="simSavedUsers" class="text-lg font-extrabold text-[#16A34A]">+0</div>
+                  <div class="text-[10px] text-slate-400">Retained from at-risk pool</div>
+                </div>
+                <div class="bg-white border border-slate-200 rounded-md p-2 text-center">
+                  <div class="text-[10px] font-bold uppercase text-slate-500">Churn Rate Reduction</div>
+                  <div id="simChurnReduction" class="text-lg font-extrabold text-blue-700">-0.0 pts</div>
+                  <div id="simNewChurnRate" class="text-[10px] text-slate-400">Projected: 0.0%</div>
+                </div>
+                <div class="bg-white border border-slate-200 rounded-md p-2 text-center">
+                  <div class="text-[10px] font-bold uppercase text-slate-500">Preserved Annual Rev.</div>
+                  <div id="simPreservedArr" class="text-lg font-extrabold text-slate-900">$0</div>
+                  <div class="text-[10px] text-slate-400">12-month ARR saved</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Risk Distribution Chart & Revenue at Risk Summary (5 cols) -->
+          <div class="corp-card p-4 lg:col-span-5 flex flex-col justify-between">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">Active Cohort Risk Distribution</h2>
+                  <p class="text-[11px] text-slate-500">Scoring current Active accounts (0–100 scale)</p>
+                </div>
+                <span id="t2ActiveTotalBadge" class="px-2 py-0.5 text-[11px] font-bold rounded bg-slate-100 text-slate-700 border border-slate-200">
+                  0 Active Accounts
+                </span>
+              </div>
+
+              <!-- Revenue at Risk KPI Callout Box -->
+              <div class="grid grid-cols-2 gap-2.5 my-2.5">
+                <div class="p-2.5 rounded-lg bg-red-50/60 border border-red-200">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-[#DC2626]">High-Risk MRR at Risk</div>
+                  <div id="t2HighRiskMrr" class="text-xl font-extrabold text-[#DC2626] mt-0.5">$0/mo</div>
+                  <div id="t2HighRiskArr" class="text-[10px] font-semibold text-slate-600">$0 annualized ARR</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-amber-50/60 border border-amber-200">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-[#D97706]">Med + High MRR Exposed</div>
+                  <div id="t2TotalExposedMrr" class="text-xl font-extrabold text-[#D97706] mt-0.5">$0/mo</div>
+                  <div id="t2TotalExposedPct" class="text-[10px] font-semibold text-slate-600">0% of active MRR</div>
+                </div>
+              </div>
+
+              <!-- Chart.js Risk Distribution Donut Chart -->
+              <div class="relative w-full h-[175px]">
+                <canvas id="riskDonutCanvas"></canvas>
+              </div>
+            </div>
+
+            <!-- Risk Bucket Legend Summary -->
+            <div class="mt-2 pt-2 border-t border-slate-100 grid grid-cols-3 gap-1.5 text-center text-[11px]">
+              <div class="px-1.5 py-1 rounded bg-red-50 text-[#DC2626] font-bold border border-red-200">
+                High (&ge;70): <span id="t2CountHigh">0</span>
+              </div>
+              <div class="px-1.5 py-1 rounded bg-amber-50 text-[#D97706] font-bold border border-amber-200">
+                Med (40–69): <span id="t2CountMed">0</span>
+              </div>
+              <div class="px-1.5 py-1 rounded bg-emerald-50 text-[#16A34A] font-bold border border-emerald-200">
+                Low (&lt;40): <span id="t2CountLow">0</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- High-Risk Watchlist Table -->
+        <div class="corp-card p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Active Subscriber Churn Risk Watchlist</h2>
+              <p class="text-[11px] text-slate-500">Prioritized retention intervention queue sorted by predictive Churn Risk Score (0–100)</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Risk Tier Filter Pills -->
+              <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                <button type="button" data-riskfilter="HIGH_MED" class="risk-pill px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-xs cursor-pointer">
+                  At-Risk (&ge;40)
+                </button>
+                <button type="button" data-riskfilter="HIGH" class="risk-pill px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">
+                  High Only (&ge;70)
+                </button>
+                <button type="button" data-riskfilter="ALL" class="risk-pill px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">
+                  All Active
+                </button>
+              </div>
+
+              <!-- Export High-Risk CSV Button -->
+              <button id="exportWatchlistBtn" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                Export High-Risk CSV
+              </button>
+            </div>
+          </div>
+
+          <!-- Responsive Table Container -->
+          <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-[340px]">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] font-bold tracking-wider sticky top-0 border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-3 sortable" data-sort="customer_id">Customer_ID &#8597;</th>
+                  <th class="py-2.5 px-3 sortable" data-sort="region">Region &#8597;</th>
+                  <th class="py-2.5 px-3 sortable" data-sort="tier">Product_Tier &#8597;</th>
+                  <th class="py-2.5 px-3 sortable" data-sort="risk_score">Risk_Score &#8597;</th>
+                  <th class="py-2.5 px-3 sortable" data-sort="risk_driver">Primary Risk_Driver &#8597;</th>
+                  <th class="py-2.5 px-3 sortable text-right" data-sort="mrr">Monthly_Revenue &#8597;</th>
+                  <th class="py-2.5 px-3">Recommended Retention Action</th>
+                </tr>
+              </thead>
+              <tbody id="watchlistTableBody" class="divide-y divide-slate-100 bg-white">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+          <div id="watchlistFooter" class="text-[11px] text-slate-500 flex justify-between items-center">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+      </section>
+
+    </main>
+
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * CLOUDSYNC — SUBSCRIPTION HEALTH & PREDICTIVE RISK DASHBOARD
+     * 100% Client-Side CSV Ingestion (PapaParse), Empirical Bayes + Behavioral
+     * Risk Scoring Engine, and Chart.js Visualizations
+     * ============================================================================
+     */
+
+    const DEFAULT_TIER_PRICING = {
+      Basic: 19,
+      Pro: 79,
+      Enterprise: 299
+    };
+
+    // Global State
+    let activeRecords = [];
+    let datasetSourceLabel = '';
+    let schemaCapabilities = {
+      hasUsage: false,
+      hasTenure: false,
+      hasTickets: false,
+      hasRevenue: false,
+      hasDate: false,
+      detectedHeaders: []
+    };
+
+    let currentTab = 1;
+    let globalFilters = {
+      region: 'All',
+      tier: 'All'
+    };
+
+    let watchlistRiskFilter = 'HIGH_MED'; // 'HIGH_MED', 'HIGH', 'ALL'
+    let watchlistSort = { key: 'risk_score', asc: false };
+
+    // Chart.js Instances
+    let leakyBucketChart = null;
+    let riskDonutChart = null;
+
+    // ============================================================================
+    // 1. SAMPLE 105-RECORD Q3 DATASET GENERATOR (LEAKY BUCKET BENCHMARK)
+    // ============================================================================
+    function buildSample105Records() {
+      // Exact 105 Q3 cohort records illustrating CMO's rising sign-ups (Jul: 28, Aug: 35, Sep: 42)
+      // undermined by severe cancellation hotspots in Basic/APAC (72.2% churn) & Basic/EMEA (50.0% churn).
+      const cohortBlueprint = [
+        // [Region, Tier, Total, Churned, MonthCounts [Jul, Aug, Sep], ChurnedCounts [Jul, Aug, Sep]]
+        ['North America', 'Basic',      14, 3,  [4, 5, 5], [1, 1, 1]],
+        ['North America', 'Pro',        15, 2,  [4, 5, 6], [0, 1, 1]],
+        ['North America', 'Enterprise',  9, 1,  [3, 3, 3], [0, 0, 1]],
+
+        ['EMEA',          'Basic',      16, 8,  [4, 5, 7], [2, 2, 4]],
+        ['EMEA',          'Pro',        12, 2,  [3, 4, 5], [0, 1, 1]],
+        ['EMEA',          'Enterprise',  6, 0,  [2, 2, 2], [0, 0, 0]],
+
+        ['APAC',          'Basic',      18, 13, [4, 6, 8], [2, 5, 6]],
+        ['APAC',          'Pro',         4, 1,  [1, 1, 2], [0, 0, 1]],
+
+        ['LATAM',         'Basic',       9, 4,  [2, 3, 4], [1, 1, 2]],
+        ['LATAM',         'Pro',         2, 1,  [1, 1, 0], [0, 1, 0]]
+      ];
+      // Total = 14+15+9 + 16+12+6 + 18+4 + 9+2 = 38 + 34 + 22 + 11 = 105 records
+      // Churned = 6 + 10 + 14 + 5 = 35 churned (33.3% overall Q3 churn)
+
+      const months = ['2026-07', '2026-08', '2026-09'];
+      const rows = [];
+      let seq = 1001;
+
+      cohortBlueprint.forEach(([region, tier, total, churned, mDist, cDist]) => {
+        for (let m = 0; m < 3; m++) {
+          const count = mDist[m];
+          const cCount = cDist[m];
+          for (let i = 0; i < count; i++) {
+            const isChurned = i < cCount;
+            const day = String(Math.min(28, 2 + ((i * 6 + m * 4) % 26))).padStart(2, '0');
+            const isHotspot = (region === 'APAC' || region === 'EMEA') && tier === 'Basic';
+
+            // Realistic behavioral metrics correlated with churn risk
+            const tenureDays = isChurned
+              ? 8 + ((seq * 7) % 24)
+              : (isHotspot ? 18 + ((seq * 11) % 38) : 35 + ((seq * 13) % 55));
+
+            const usageScore = isChurned
+              ? 14 + ((seq * 5) % 28)
+              : (isHotspot ? 26 + ((seq * 9) % 45) : 55 + ((seq * 7) % 42));
+
+            const supportTickets = isChurned
+              ? 2 + (seq % 4)
+              : (isHotspot ? (seq % 4) : (seq % 2));
+
+            rows.push({
+              Customer_ID: `CS-${seq++}`,
+              Signup_Date: `${months[m]}-${day}`,
+              Region: region,
+              Product_Tier: tier,
+              Status: isChurned ? 'Churned' : 'Active',
+              Tenure_Days: tenureDays,
+              Usage_Score: usageScore,
+              Monthly_Revenue: DEFAULT_TIER_PRICING[tier],
+              Support_Tickets: supportTickets
+            });
+          }
+        }
+      });
+
+      return rows;
+    }
+
+    // ============================================================================
+    // 2. FLEXIBLE CSV NORMALIZATION ENGINE (PAPAPARSE)
+    // ============================================================================
+    function normalizeUploadedRows(rawRows, headers) {
+      const cleanHeaders = headers.map(h => String(h || '').trim());
+      const lowerHeaders = cleanHeaders.map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+      const findKey = (aliases) => {
+        for (const alias of aliases) {
+          const idx = lowerHeaders.findIndex(lh => lh === alias || lh.includes(alias));
+          if (idx !== -1) return cleanHeaders[idx];
+        }
+        return null;
+      };
+
+      const colId = findKey(['customerid', 'userid', 'accountid', 'id', 'subscriberid']);
+      const colRegion = findKey(['region', 'territory', 'country', 'geo', 'market']);
+      const colTier = findKey(['producttier', 'tier', 'plan', 'subscriptiontier', 'package']);
+      const colStatus = findKey(['status', 'churned', 'subscriptionstatus', 'state', 'iscanceled', 'canceled']);
+      const colTenure = findKey(['tenuredays', 'tenure', 'daysactive', 'age']);
+      const colUsage = findKey(['usagescore', 'usage', 'engagement', 'engagementscore', 'activityscore']);
+      const colRev = findKey(['monthlyrevenue', 'mrr', 'revenue', 'price', 'amount', 'arpu']);
+      const colTickets = findKey(['supporttickets', 'tickets', 'issues', 'complaints']);
+      const colDate = findKey(['signupdate', 'date', 'createdat', 'month', 'week', 'period']);
+
+      if (!colRegion || !colTier || !colStatus) {
+        throw new Error('CSV must include columns for Region, Product_Tier (or Plan/Tier), and Status (or Churned).');
+      }
+
+      const capabilities = {
+        hasUsage: Boolean(colUsage),
+        hasTenure: Boolean(colTenure),
+        hasTickets: Boolean(colTickets),
+        hasRevenue: Boolean(colRev),
+        hasDate: Boolean(colDate),
+        detectedHeaders: cleanHeaders
+      };
+
+      const normalized = [];
+      rawRows.forEach((raw, idx) => {
+        const rawRegion = String(raw[colRegion] ?? '').trim();
+        const rawTier = String(raw[colTier] ?? '').trim();
+        const rawStatus = String(raw[colStatus] ?? '').trim();
+
+        if (!rawRegion && !rawTier && !rawStatus) return; // skip empty trailing lines
+
+        // Normalize Region
+        let region = rawRegion || 'Unassigned';
+        if (/^(na|us|usa|north\s*america)$/i.test(region)) region = 'North America';
+        else if (/^(eu|europe|emea)$/i.test(region)) region = 'EMEA';
+        else if (/^(apac|asia|asia\s*pacific)$/i.test(region)) region = 'APAC';
+        else if (/^(latam|latin\s*america)$/i.test(region)) region = 'LATAM';
+
+        // Normalize Tier
+        let tier = rawTier || 'Basic';
+        if (/ent/i.test(tier)) tier = 'Enterprise';
+        else if (/pro/i.test(tier)) tier = 'Pro';
+        else if (/basic|starter|free/i.test(tier)) tier = 'Basic';
+
+        // Normalize Status (handles Active/Canceled/Churned/Yes/No/1/0/True/False)
+        const statusLower = rawStatus.toLowerCase();
+        const isChurnedHeader = colStatus.toLowerCase().includes('churn') || colStatus.toLowerCase().includes('cancel');
+        let status = 'Active';
+        if (isChurnedHeader) {
+          status = ['yes', '1', 'true', 'churned', 'canceled', 'cancelled'].includes(statusLower) ? 'Churned' : 'Active';
+        } else {
+          status = ['canceled', 'cancelled', 'churned', 'inactive', 'terminated', '1', 'yes', 'true'].includes(statusLower)
+            ? 'Churned'
+            : 'Active';
+        }
+
+        // Optional Numeric Fields
+        const parsedMrr = colRev ? parseFloat(String(raw[colRev]).replace(/[^0-9.-]/g, '')) : NaN;
+        const mrr = !isNaN(parsedMrr) && parsedMrr >= 0 ? parsedMrr : (DEFAULT_TIER_PRICING[tier] || 19);
+
+        const parsedTenure = colTenure ? parseFloat(String(raw[colTenure]).replace(/[^0-9.-]/g, '')) : NaN;
+        const tenureDays = !isNaN(parsedTenure) ? Math.max(0, parsedTenure) : null;
+
+        const parsedUsage = colUsage ? parseFloat(String(raw[colUsage]).replace(/[^0-9.-]/g, '')) : NaN;
+        const usageScore = !isNaN(parsedUsage) ? Math.min(100, Math.max(0, parsedUsage)) : null;
+
+        const parsedTickets = colTickets ? parseFloat(String(raw[colTickets]).replace(/[^0-9.-]/g, '')) : NaN;
+        const supportTickets = !isNaN(parsedTickets) ? Math.max(0, parsedTickets) : null;
+
+        const rawDate = colDate ? String(raw[colDate] ?? '').trim() : '';
+
+        normalized.push({
+          customer_id: colId && raw[colId] ? String(raw[colId]).trim() : `CUST-${1001 + idx}`,
+          region,
+          tier,
+          status,
+          tenure_days: tenureDays,
+          usage_score: usageScore,
+          mrr,
+          support_tickets: supportTickets,
+          signup_date: rawDate,
+          row_index: idx
+        });
+      });
+
+      if (normalized.length === 0) {
+        throw new Error('No valid data rows found in the uploaded CSV.');
+      }
+
+      return { records: normalized, capabilities };
+    }
+
+    function ingestDataset(rawRows, headers, sourceLabel, isSample = false) {
+      const { records, capabilities } = normalizeUploadedRows(rawRows, headers);
+      activeRecords = records;
+      schemaCapabilities = capabilities;
+      datasetSourceLabel = sourceLabel;
+
+      // Update Mode Badge
+      const modeBadge = document.getElementById('modeBadge');
+      if (isSample) {
+        modeBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-[#D97706] border border-amber-200';
+        modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#D97706]"></span>Sample Preview Mode (${records.length} Records)`;
+      } else {
+        modeBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#16A34A] border border-emerald-200';
+        modeBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#16A34A]"></span>Live Uploaded CSV (${records.length} Records: ${sourceLabel})`;
+      }
+
+      // Update Schema Detection Pill Bar
+      const hasBehavioral = capabilities.hasUsage || capabilities.hasTenure || capabilities.hasTickets;
+      const schemaEl = document.getElementById('schemaIndicator');
+      const detectedBadges = [
+        `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-[#16A34A] font-semibold border border-emerald-200">Core: Region, Tier, Status</span>`,
+        capabilities.hasUsage ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">Usage_Score</span>` : '',
+        capabilities.hasTenure ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">Tenure_Days</span>` : '',
+        capabilities.hasTickets ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">Support_Tickets</span>` : '',
+        capabilities.hasRevenue ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">Monthly_Revenue</span>` : `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Tier-Pricing Fallback</span>`,
+        !hasBehavioral ? `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-[#D97706] font-semibold border border-amber-200">Categorical-Only Fallback Active</span>` : ''
+      ].filter(Boolean).join(' ');
+
+      schemaEl.innerHTML = `<span class="font-semibold text-slate-700">Detected Schema:</span> ${detectedBadges}`;
+
+      // Populate Global Filters dynamically from dataset
+      populateGlobalDropdowns();
+
+      // Reveal Workspace
+      document.getElementById('emptyStatePanel').classList.add('hidden');
+      document.getElementById('dashboardWorkspace').classList.remove('hidden');
+
+      refreshAllViews();
+    }
+
+    function populateGlobalDropdowns() {
+      const regions = [...new Set(activeRecords.map(r => r.region))].sort();
+      const tiers = ['Basic', 'Pro', 'Enterprise'].filter(t => activeRecords.some(r => r.tier === t));
+      const extraTiers = [...new Set(activeRecords.map(r => r.tier))].filter(t => !tiers.includes(t)).sort();
+      const orderedTiers = [...tiers, ...extraTiers];
+
+      const regSelect = document.getElementById('globalRegionFilter');
+      regSelect.innerHTML = `<option value="All">All Regions (${regions.length})</option>` +
+        regions.map(r => `<option value="${r}">${r}</option>`).join('');
+
+      const tierSelect = document.getElementById('globalTierFilter');
+      tierSelect.innerHTML = `<option value="All">All Tiers (${orderedTiers.length})</option>` +
+        orderedTiers.map(t => `<option value="${t}">${t}</option>`).join('');
+
+      globalFilters.region = 'All';
+      globalFilters.tier = 'All';
+    }
+
+    function getScopedRecords() {
+      return activeRecords.filter(r => {
+        if (globalFilters.region !== 'All' && r.region !== globalFilters.region) return false;
+        if (globalFilters.tier !== 'All' && r.tier !== globalFilters.tier) return false;
+        return true;
+      });
+    }
+
+    function showAlert(msg, type = 'success') {
+      const box = document.getElementById('uploadAlert');
+      const text = document.getElementById('uploadAlertMsg');
+      text.textContent = msg;
+      box.className = 'mt-2.5 px-3 py-2 rounded-lg text-xs font-medium border flex items-center justify-between ' +
+        (type === 'error'
+          ? 'bg-red-50 text-[#DC2626] border-red-200'
+          : 'bg-emerald-50 text-[#16A34A] border-emerald-200');
+      box.classList.remove('hidden');
+    }
+
+    // ============================================================================
+    // 3. TAB NAVIGATION
+    // ============================================================================
+    window.switchTab = function(tabIndex) {
+      currentTab = tabIndex;
+      const btn1 = document.getElementById('tabBtn1');
+      const btn2 = document.getElementById('tabBtn2');
+      const panel1 = document.getElementById('tabPanel1');
+      const panel2 = document.getElementById('tabPanel2');
+
+      if (tabIndex === 1) {
+        btn1.className = 'px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-slate-900 text-slate-900 transition cursor-pointer';
+        btn2.className = 'px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        panel1.classList.remove('hidden');
+        panel2.classList.add('hidden');
+      } else {
+        btn2.className = 'px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-slate-900 text-slate-900 transition cursor-pointer';
+        btn1.className = 'px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        panel2.classList.remove('hidden');
+        panel1.classList.add('hidden');
+      }
+      refreshAllViews();
+    };
+
+    // ============================================================================
+    // 4. MASTER REFRESH PIPELINE
+    // ============================================================================
+    function refreshAllViews() {
+      if (activeRecords.length === 0) return;
+
+      const scoped = getScopedRecords();
+      const isFiltered = globalFilters.region !== 'All' || globalFilters.tier !== 'All';
+      document.getElementById('resetFiltersBtn').classList.toggle('hidden', !isFiltered);
+      document.getElementById('scopeCountLabel').textContent =
+        `Active Scope: ${scoped.length} of ${activeRecords.length} Q3 records`;
+
+      renderTab1Diagnostics(scoped);
+      renderTab2PredictiveScoring(scoped);
+    }
+
+    // ============================================================================
+    // 5. TAB 1: Q3 CHURN DIAGNOSTIC RENDERER
+    // ============================================================================
+    function renderTab1Diagnostics(scoped) {
+      const gross = scoped.length;
+      const churnedRows = scoped.filter(r => r.status === 'Churned');
+      const activeRows = scoped.filter(r => r.status === 'Active');
+
+      const canceledCount = churnedRows.length;
+      const netActiveCount = activeRows.length;
+      const churnRate = gross > 0 ? (canceledCount / gross) * 100 : 0;
+      const netRetentionPct = gross > 0 ? (netActiveCount / gross) * 100 : 0;
+
+      const grossMrr = scoped.reduce((s, r) => s + r.mrr, 0);
+      const lostMrr = churnedRows.reduce((s, r) => s + r.mrr, 0);
+      const netMrr = activeRows.reduce((s, r) => s + r.mrr, 0);
+
+      // Update 4 Executive KPI Cards
+      document.getElementById('t1GrossSignups').textContent = gross;
+      document.getElementById('t1GrossMrr').textContent = `$${grossMrr.toLocaleString()} gross MRR`;
+      document.getElementById('t1GrossContext').textContent = gross > 0
+        ? `Only ${netRetentionPct.toFixed(1)}% (${netActiveCount} users) remained active through Q3.`
+        : 'No records in current filter scope.';
+
+      document.getElementById('t1CanceledCount').textContent = canceledCount;
+      document.getElementById('t1ChurnRateBadge').textContent = `${churnRate.toFixed(1)}% Churn`;
+      document.getElementById('t1LostMrr').textContent = `-$${lostMrr.toLocaleString()} lost MRR`;
+
+      document.getElementById('t1NetActiveCount').textContent = netActiveCount;
+      document.getElementById('t1NetRetentionBadge').textContent = `${netRetentionPct.toFixed(1)}% Efficiency`;
+      document.getElementById('t1NetMrr').textContent = `+$${netMrr.toLocaleString()} net MRR`;
+
+      // Compute Segment Matrix across full activeRecords (so heatmap remains interactive even when one cell is clicked)
+      const allRegions = [...new Set(activeRecords.map(r => r.region))];
+      const preferredTierOrder = ['Basic', 'Pro', 'Enterprise'];
+      const allTiers = [
+        ...preferredTierOrder.filter(t => activeRecords.some(r => r.tier === t)),
+        ...[...new Set(activeRecords.map(r => r.tier))].filter(t => !preferredTierOrder.includes(t))
+      ];
+
+      const matrixCells = [];
+      allTiers.forEach(tier => {
+        allRegions.forEach(region => {
+          const seg = activeRecords.filter(r => r.tier === tier && r.region === region);
+          const tot = seg.length;
+          const canc = seg.filter(r => r.status === 'Churned').length;
+          const rate = tot > 0 ? (canc / tot) * 100 : -1;
+          matrixCells.push({ tier, region, total: tot, canceled: canc, rate });
+        });
+      });
+
+      // Highest-Risk Segment in current scoped view
+      const scopedSegments = matrixCells.filter(c => {
+        if (c.total === 0) return false;
+        if (globalFilters.region !== 'All' && c.region !== globalFilters.region) return false;
+        if (globalFilters.tier !== 'All' && c.tier !== globalFilters.tier) return false;
+        return true;
+      });
+      // Prefer segments with >= 3 records if available, else any > 0
+      const meaningfulSegs = scopedSegments.filter(c => c.total >= 3);
+      const rankedHotspots = (meaningfulSegs.length > 0 ? meaningfulSegs : scopedSegments)
+        .sort((a, b) => b.rate - a.rate || b.canceled - a.canceled);
+
+      const topHotspot = rankedHotspots[0];
+      if (topHotspot) {
+        document.getElementById('t1HotspotName').textContent = `${topHotspot.tier} \u2022 ${topHotspot.region}`;
+        document.getElementById('t1HotspotMetric').textContent =
+          `${topHotspot.rate.toFixed(1)}% Churn (${topHotspot.canceled} / ${topHotspot.total} canceled)`;
+      } else {
+        document.getElementById('t1HotspotName').textContent = 'No Segment Data';
+        document.getElementById('t1HotspotMetric').textContent = '0.0% Churn';
+      }
+
+      // Render Heatmap Matrix
+      renderHeatmapMatrix(allTiers, allRegions, matrixCells);
+
+      // Render Leaky Bucket Trend Chart
+      renderLeakyBucketChart(scoped);
+
+      // Render Q4 Budget Decision Banner
+      renderQ4BudgetBanner(gross, canceledCount, netActiveCount, churnRate, netRetentionPct, topHotspot);
+    }
+
+    function renderHeatmapMatrix(tiers, regions, matrixCells) {
+      const wrapper = document.getElementById('t1HeatmapWrapper');
+      let html = `<table class="w-full border-collapse text-xs">
+        <thead>
+          <tr>
+            <th class="p-2 text-left font-bold text-slate-500 border-b border-slate-200">Tier \\ Region</th>`;
+
+      regions.forEach(reg => {
+        const label = reg === 'North America' ? 'N. America' : reg;
+        html += `<th class="p-2 text-center font-bold text-slate-700 border-b border-slate-200">${label}</th>`;
+      });
+      html += `</tr></thead><tbody>`;
+
+      tiers.forEach(tier => {
+        html += `<tr>
+          <td class="p-2 font-bold text-slate-900 border-b border-slate-100 whitespace-nowrap">${tier}</td>`;
+
+        regions.forEach(region => {
+          const cell = matrixCells.find(c => c.tier === tier && c.region === region);
+          const isSelected = globalFilters.tier === tier && globalFilters.region === region;
+
+          if (!cell || cell.total === 0) {
+            html += `<td class="p-1 border-b border-slate-100">
+              <div class="h-14 rounded-lg bg-slate-50 border border-dashed border-slate-200 flex flex-col items-center justify-center text-[10px] text-slate-400">
+                <span>&mdash;</span>
+                <span>0 accts</span>
+              </div>
+            </td>`;
+            return;
+          }
+
+          let styleClasses = '';
+          let textClass = '';
+          if (cell.rate >= 70) {
+            styleClasses = 'bg-red-50 border-red-300 hover:bg-red-100/80';
+            textClass = 'text-[#DC2626]';
+          } else if (cell.rate >= 40) {
+            styleClasses = 'bg-amber-50 border-amber-300 hover:bg-amber-100/80';
+            textClass = 'text-[#D97706]';
+          } else {
+            styleClasses = 'bg-emerald-50 border-emerald-200 hover:bg-emerald-100/80';
+            textClass = 'text-[#16A34A]';
+          }
+
+          html += `<td class="p-1 border-b border-slate-100">
+            <div onclick="toggleHeatmapFilter('${tier.replace(/'/g, "\\'")}', '${region.replace(/'/g, "\\'")}')"
+                 title="Click to isolate ${tier} in ${region}"
+                 class="heatmap-cell ${isSelected ? 'selected' : ''} ${styleClasses} h-14 rounded-lg border px-1.5 py-1 flex flex-col items-center justify-center text-center">
+              <span class="text-sm font-extrabold ${textClass}">${cell.rate.toFixed(1)}%</span>
+              <span class="text-[10px] font-medium text-slate-600">${cell.canceled}/${cell.total} canc.</span>
+            </div>
+          </td>`;
+        });
+        html += `</tr>`;
+      });
+
+      html += `</tbody></table>`;
+      wrapper.innerHTML = html;
+
+      const noteEl = document.getElementById('t1HeatmapSelectionNote');
+      if (globalFilters.tier !== 'All' || globalFilters.region !== 'All') {
+        noteEl.textContent = `Filtered: ${globalFilters.tier} \u2022 ${globalFilters.region} (click cell to clear)`;
+      } else {
+        noteEl.textContent = 'Click any cell to drill down';
+      }
+    }
+
+    window.toggleHeatmapFilter = function(tier, region) {
+      if (globalFilters.tier === tier && globalFilters.region === region) {
+        globalFilters.tier = 'All';
+        globalFilters.region = 'All';
+      } else {
+        globalFilters.tier = tier;
+        globalFilters.region = region;
+      }
+      document.getElementById('globalTierFilter').value = globalFilters.tier;
+      document.getElementById('globalRegionFilter').value = globalFilters.region;
+      refreshAllViews();
+    };
+
+    function renderLeakyBucketChart(scoped) {
+      // Group records into Q3 time periods (by Month if dates exist, else 3 sequential cohort waves)
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const bucketMap = new Map();
+
+      if (schemaCapabilities.hasDate && scoped.some(r => r.signup_date)) {
+        scoped.forEach(r => {
+          let label = 'Q3 Cohort';
+          if (r.signup_date) {
+            const isoMatch = r.signup_date.match(/^(\d{4})[-/](\d{1,2})/);
+            if (isoMatch) {
+              const mIdx = parseInt(isoMatch[2], 10) - 1;
+              label = `${monthNames[mIdx] || 'M' + isoMatch[2]} ${isoMatch[1]}`;
+            } else {
+              const parsed = new Date(r.signup_date);
+              if (!isNaN(parsed.getTime())) {
+                label = `${monthNames[parsed.getMonth()]} ${parsed.getFullYear()}`;
+              } else {
+                label = r.signup_date;
+              }
+            }
+          }
+          if (!bucketMap.has(label)) bucketMap.set(label, { signups: 0, canceled: 0, active: 0 });
+          const entry = bucketMap.get(label);
+          entry.signups += 1;
+          if (r.status === 'Churned') entry.canceled += 1;
+          else entry.active += 1;
+        });
+      } else {
+        // Sequential cohort buckets if CSV lacks date column
+        const waveLabels = ['Q3 Cohort Wave 1', 'Q3 Cohort Wave 2', 'Q3 Cohort Wave 3'];
+        waveLabels.forEach(w => bucketMap.set(w, { signups: 0, canceled: 0, active: 0 }));
+        const chunkSize = Math.max(1, Math.ceil(scoped.length / 3));
+        scoped.forEach((r, idx) => {
+          const wIdx = Math.min(2, Math.floor(idx / chunkSize));
+          const entry = bucketMap.get(waveLabels[wIdx]);
+          entry.signups += 1;
+          if (r.status === 'Churned') entry.canceled += 1;
+          else entry.active += 1;
+        });
+      }
+
+      const labels = Array.from(bucketMap.keys());
+      const signupsData = labels.map(l => bucketMap.get(l).signups);
+      const canceledData = labels.map(l => bucketMap.get(l).canceled);
+      const netRetainedData = labels.map(l => bucketMap.get(l).active);
+
+      const ctx = document.getElementById('leakyBucketCanvas').getContext('2d');
+      if (leakyBucketChart) leakyBucketChart.destroy();
+
+      leakyBucketChart = new Chart(ctx, {
+        data: {
+          labels,
+          datasets: [
+            {
+              type: 'bar',
+              label: 'New Sign-Ups (Gross)',
+              data: signupsData,
+              backgroundColor: 'rgba(15, 23, 42, 0.85)',
+              borderRadius: 5,
+              barPercentage: 0.48,
+              order: 3
+            },
+            {
+              type: 'line',
+              label: 'Cancellations (Churn)',
+              data: canceledData,
+              borderColor: '#DC2626',
+              backgroundColor: '#DC2626',
+              borderWidth: 2.5,
+              pointRadius: 4.5,
+              pointBackgroundColor: '#FFFFFF',
+              pointBorderColor: '#DC2626',
+              pointBorderWidth: 2,
+              tension: 0.25,
+              order: 1
+            },
+            {
+              type: 'line',
+              label: 'Net Retained Users',
+              data: netRetainedData,
+              borderColor: '#16A34A',
+              backgroundColor: '#16A34A',
+              borderWidth: 2.5,
+              borderDash: [5, 4],
+              pointRadius: 4,
+              pointBackgroundColor: '#16A34A',
+              tension: 0.25,
+              order: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              position: 'top',
+              align: 'end',
+              labels: {
+                boxWidth: 12,
+                usePointStyle: true,
+                font: { family: 'Inter', size: 11, weight: '600' },
+                color: '#334155'
+              }
+            },
+            tooltip: {
+              backgroundColor: '#0F172A',
+              titleFont: { family: 'Inter', size: 12, weight: '700' },
+              bodyFont: { family: 'Inter', size: 11 },
+              padding: 10,
+              cornerRadius: 8
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { font: { family: 'Inter', size: 11, weight: '600' }, color: '#475569' }
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: '#F1F5F9' },
+              ticks: { precision: 0, font: { family: 'Inter', size: 11 }, color: '#64748B' }
+            }
+          }
+        }
+      });
+
+      // Dynamic Takeaway Line
+      const takeawayEl = document.getElementById('t1TrendTakeaway');
+      if (labels.length >= 2) {
+        const firstS = signupsData[0], lastS = signupsData[labels.length - 1];
+        const firstC = canceledData[0], lastC = canceledData[labels.length - 1];
+        takeawayEl.innerHTML = `<strong class="text-slate-900">Executive Takeaway:</strong> Across ${labels[0]} &rarr; ${labels[labels.length - 1]}, gross sign-ups moved from <strong>${firstS}</strong> to <strong>${lastS}</strong>, while cancellations moved from <strong class="text-[#DC2626]">${firstC}</strong> to <strong class="text-[#DC2626]">${lastC}</strong>, proving top-line acquisition alone does not compound net active users.`;
+      } else {
+        takeawayEl.innerHTML = `<strong class="text-slate-900">Executive Takeaway:</strong> Cancellations offset a significant share of gross sign-ups within the same Q3 cohort window.`;
+      }
+    }
+
+    function renderQ4BudgetBanner(gross, canceled, netActive, churnRate, netRetentionPct, topHotspot) {
+      const badgeEl = document.getElementById('t1VerdictBadge');
+      const gridEl = document.getElementById('t1ExecutiveBannerGrid');
+
+      const hotspotText = topHotspot
+        ? `${topHotspot.tier} in ${topHotspot.region} (${topHotspot.rate.toFixed(1)}% churn)`
+        : 'failing segments';
+
+      if (churnRate >= 30) {
+        badgeEl.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase tracking-wide bg-[#DC2626] text-white';
+        badgeEl.textContent = 'Q4 Budget Verdict: Hold 50% Increase & Reallocate Spend';
+      } else if (churnRate >= 18) {
+        badgeEl.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase tracking-wide bg-[#D97706] text-white';
+        badgeEl.textContent = 'Q4 Budget Verdict: Conditional Hold — Fix Retention First';
+      } else {
+        badgeEl.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase tracking-wide bg-[#16A34A] text-white';
+        badgeEl.textContent = 'Q4 Budget Verdict: Approved for Targeted Expansion';
+      }
+
+      gridEl.innerHTML = `
+        <div class="bg-slate-800/90 border border-slate-700 rounded-lg p-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-blue-400 mb-1">CEO &bull; Net Growth Discipline</div>
+          <p class="leading-relaxed">
+            Gross sign-ups (${gross}) overstate performance: <strong>${canceled}</strong> accounts churned (${churnRate.toFixed(1)}%), yielding only <strong>${netActive} net active users</strong> (${netRetentionPct.toFixed(1)}% efficiency).
+          </p>
+        </div>
+        <div class="bg-slate-800/90 border border-slate-700 rounded-lg p-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-red-400 mb-1">CMO &bull; Pause Hotspot Acquisition</div>
+          <p class="leading-relaxed">
+            Halt incremental paid acquisition in <strong>${hotspotText}</strong> immediately; scaling ad spend into a leaking funnel destroys CAC payback.
+          </p>
+        </div>
+        <div class="bg-slate-800/90 border border-slate-700 rounded-lg p-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-1">CFO &bull; Reallocate Q4 Capital</div>
+          <p class="leading-relaxed">
+            Redirect 20%+ of Q4 acquisition budget into guided onboarding for <strong>${hotspotText}</strong> and expansion of high-retention Pro/Enterprise tiers.
+          </p>
+        </div>
+      `;
+    }
+
+    // ============================================================================
+    // 6. TAB 2: PREDICTIVE CHURN & RISK SCORING ENGINE
+    // ============================================================================
+    function computeEmpiricalSegmentChurnMap() {
+      // Compute smoothed Empirical Bayes churn probability for every (Region, Tier)
+      // using all activeRecords so segment baseline probabilities are grounded in Q3 truth.
+      const totalAll = activeRecords.length;
+      const globalChurnPrior = totalAll > 0
+        ? activeRecords.filter(r => r.status === 'Churned').length / totalAll
+        : 0.30;
+
+      const priorStrength = 3; // Laplace / Empirical Bayes smoothing pseudo-count
+      const map = {};
+
+      activeRecords.forEach(r => {
+        const key = `${r.region}|||${r.tier}`;
+        if (!map[key]) map[key] = { total: 0, churned: 0 };
+        map[key].total += 1;
+        if (r.status === 'Churned') map[key].churned += 1;
+      });
+
+      Object.keys(map).forEach(key => {
+        const { total, churned } = map[key];
+        const rawRate = total > 0 ? churned / total : globalChurnPrior;
+        // Smoothed empirical probability (0 to 1)
+        const smoothedProb = (churned + priorStrength * globalChurnPrior) / (total + priorStrength);
+        map[key].rawRate = rawRate;
+        map[key].smoothedProb = smoothedProb;
+      });
+
+      return { map, globalChurnPrior };
+    }
+
+    function renderTab2PredictiveScoring(scoped) {
+      const hasBehavioral = schemaCapabilities.hasUsage || schemaCapabilities.hasTenure || schemaCapabilities.hasTickets;
+
+      // Update Scoring Mode Badge & Slider Visibility
+      const scoringBadge = document.getElementById('scoringModeBadge');
+      const fallbackNotice = document.getElementById('fallbackModeNotice');
+      const wUsageEl = document.getElementById('weightUsage');
+      const wFrictionEl = document.getElementById('weightFriction');
+
+      if (hasBehavioral) {
+        scoringBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200';
+        scoringBadge.textContent = 'Full Behavioral + Empirical Model';
+        fallbackNotice.classList.add('hidden');
+        wUsageEl.disabled = false;
+        wFrictionEl.disabled = false;
+      } else {
+        scoringBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-[#D97706] border border-amber-200';
+        scoringBadge.textContent = 'Empirical Bayes Categorical Fallback';
+        fallbackNotice.classList.remove('hidden');
+        wUsageEl.disabled = true;
+        wFrictionEl.disabled = true;
+      }
+
+      // Read and normalize weights
+      let rawWSeg = parseFloat(document.getElementById('weightSegment').value);
+      let rawWUse = hasBehavioral ? parseFloat(wUsageEl.value) : 0;
+      let rawWFric = hasBehavioral ? parseFloat(wFrictionEl.value) : 0;
+
+      const sumW = rawWSeg + rawWUse + rawWFric || 1;
+      const wSeg = rawWSeg / sumW;
+      const wUse = rawWUse / sumW;
+      const wFric = rawWFric / sumW;
+
+      document.getElementById('wLabelSegment').textContent = `${Math.round(wSeg * 100)}%`;
+      document.getElementById('wLabelUsage').textContent = `${Math.round(wUse * 100)}%`;
+      document.getElementById('wLabelFriction').textContent = `${Math.round(wFric * 100)}%`;
+
+      // Compute Empirical Segment Map
+      const { map: segMap, globalChurnPrior } = computeEmpiricalSegmentChurnMap();
+
+      // Score all ACTIVE subscribers in the scoped dataset
+      const activeSubscribers = scoped.filter(r => r.status === 'Active');
+
+      const scoredAccounts = activeSubscribers.map(acc => {
+        const key = `${acc.region}|||${acc.tier}`;
+        const segInfo = segMap[key] || { rawRate: globalChurnPrior, smoothedProb: globalChurnPrior, total: 0, churned: 0 };
+
+        // Component 1: Segment Empirical Churn Risk (0-100 scale, calibrated so 70%+ segment churn maps near 90-100)
+        const segScore = Math.min(100, Math.round(segInfo.smoothedProb * 130));
+
+        // Component 2: Low Usage Risk (0-100)
+        const usageRisk = acc.usage_score !== null
+          ? Math.min(100, Math.max(0, Math.round(100 - acc.usage_score)))
+          : segScore;
+
+        // Component 3: Short Tenure & Support Ticket Friction Risk (0-100)
+        let tenureRisk = 50;
+        if (acc.tenure_days !== null) {
+          // Under 15 days = high risk (~85), 90+ days = low risk (~15)
+          tenureRisk = Math.min(100, Math.max(10, Math.round(100 - (acc.tenure_days / 90) * 85)));
+        }
+        let ticketRisk = 20;
+        if (acc.support_tickets !== null) {
+          ticketRisk = Math.min(100, acc.support_tickets * 25);
+        }
+        const frictionRisk = (acc.tenure_days !== null && acc.support_tickets !== null)
+          ? Math.round(tenureRisk * 0.6 + ticketRisk * 0.4)
+          : (acc.tenure_days !== null ? tenureRisk : (acc.support_tickets !== null ? ticketRisk : segScore));
+
+        // Combined Weighted Score (0-100)
+        let finalScore;
+        if (hasBehavioral) {
+          finalScore = Math.round(wSeg * segScore + wUse * usageRisk + wFric * frictionRisk);
+        } else {
+          // Categorical-only logistic/Empirical Bayes score scaled cleanly to 0-100
+          finalScore = Math.min(99, Math.max(5, Math.round(segInfo.smoothedProb * 125)));
+        }
+        finalScore = Math.min(100, Math.max(0, finalScore));
+
+        // Identify Primary Risk Driver & Recommended Action
+        const drivers = [
+          { label: `High-Churn Segment (${acc.tier} \u2022 ${acc.region}: ${(segInfo.rawRate * 100).toFixed(0)}%)`, val: segScore * wSeg },
+          ...(acc.usage_score !== null ? [{ label: `Low Product Usage (${acc.usage_score}/100)`, val: usageRisk * wUse }] : []),
+          ...(acc.tenure_days !== null && acc.tenure_days < 30 ? [{ label: `Early-Tenure Dropoff (${acc.tenure_days}d tenure)`, val: tenureRisk * wFric }] : []),
+          ...(acc.support_tickets !== null && acc.support_tickets >= 2 ? [{ label: `Unresolved Support Friction (${acc.support_tickets} tickets)`, val: ticketRisk * wFric }] : [])
+        ].sort((a, b) => b.val - a.val);
+
+        const primaryDriver = drivers[0]?.label || `Segment Baseline (${acc.region})`;
+
+        let action = 'Automated Q4 feature digest & health check';
+        if (finalScore >= 70) {
+          action = acc.tier === 'Enterprise' || acc.tier === 'Pro'
+            ? 'Immediate CSM Executive Outreach + 1-on-1 Onboarding'
+            : 'Trigger Guided Onboarding Workflow + 30-Day Retention Credit';
+        } else if (finalScore >= 40) {
+          action = 'In-App Setup Checklist + Regional Lifecycle Nurture';
+        }
+
+        return {
+          ...acc,
+          risk_score: finalScore,
+          risk_driver: primaryDriver,
+          recommended_action: action
+        };
+      });
+
+      // Categorize into High (>=70), Medium (40-69), Low (<40)
+      const highRisk = scoredAccounts.filter(a => a.risk_score >= 70);
+      const medRisk = scoredAccounts.filter(a => a.risk_score >= 40 && a.risk_score < 70);
+      const lowRisk = scoredAccounts.filter(a => a.risk_score < 40);
+
+      const highRiskMrr = highRisk.reduce((s, a) => s + a.mrr, 0);
+      const medRiskMrr = medRisk.reduce((s, a) => s + a.mrr, 0);
+      const totalActiveMrr = scoredAccounts.reduce((s, a) => s + a.mrr, 0);
+      const exposedMrr = highRiskMrr + medRiskMrr;
+      const exposedPct = totalActiveMrr > 0 ? (exposedMrr / totalActiveMrr) * 100 : 0;
+
+      // Update Distribution KPIs
+      document.getElementById('t2ActiveTotalBadge').textContent = `${scoredAccounts.length} Active Accounts`;
+      document.getElementById('t2HighRiskMrr').textContent = `$${highRiskMrr.toLocaleString()}/mo`;
+      document.getElementById('t2HighRiskArr').textContent = `$${(highRiskMrr * 12).toLocaleString()} annualized ARR`;
+
+      document.getElementById('t2TotalExposedMrr').textContent = `$${exposedMrr.toLocaleString()}/mo`;
+      document.getElementById('t2TotalExposedPct').textContent = `${exposedPct.toFixed(1)}% of active MRR`;
+
+      document.getElementById('t2CountHigh').textContent = highRisk.length;
+      document.getElementById('t2CountMed').textContent = medRisk.length;
+      document.getElementById('t2CountLow').textContent = lowRisk.length;
+
+      // Render Risk Donut Chart
+      renderRiskDonutChart(highRisk.length, medRisk.length, lowRisk.length);
+
+      // Run What-If Q4 Budget Reallocation Simulator
+      runBudgetSimulator(scoped, scoredAccounts);
+
+      // Render High-Risk Watchlist Table
+      renderWatchlistTable(scoredAccounts);
+    }
+
+    function renderRiskDonutChart(highCount, medCount, lowCount) {
+      const ctx = document.getElementById('riskDonutCanvas').getContext('2d');
+      if (riskDonutChart) riskDonutChart.destroy();
+
+      riskDonutChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: ['High Risk (70–100)', 'Medium Risk (40–69)', 'Low Risk (0–39)'],
+          datasets: [{
+            data: [highCount, medCount, lowCount],
+            backgroundColor: ['#DC2626', '#D97706', '#16A34A'],
+            borderColor: '#FFFFFF',
+            borderWidth: 2.5,
+            hoverOffset: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '64%',
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: {
+                boxWidth: 11,
+                usePointStyle: true,
+                font: { family: 'Inter', size: 11, weight: '600' },
+                color: '#334155'
+              }
+            },
+            tooltip: {
+              backgroundColor: '#0F172A',
+              bodyFont: { family: 'Inter', size: 11 },
+              padding: 9,
+              cornerRadius: 8
+            }
+          }
+        }
+      });
+    }
+
+    function runBudgetSimulator(scoped, scoredAccounts) {
+      const reallocPct = parseInt(document.getElementById('reallocationSlider').value, 10);
+      const targetScope = document.getElementById('simTargetRegion').value;
+      document.getElementById('reallocationPctLabel').textContent = `${reallocPct}%`;
+
+      // Identify highest-churn region in scoped dataset
+      const regionStats = {};
+      scoped.forEach(r => {
+        if (!regionStats[r.region]) regionStats[r.region] = { total: 0, churned: 0 };
+        regionStats[r.region].total += 1;
+        if (r.status === 'Churned') regionStats[r.region].churned += 1;
+      });
+      const worstRegion = Object.entries(regionStats)
+        .map(([reg, st]) => ({ reg, rate: st.total > 0 ? st.churned / st.total : 0 }))
+        .sort((a, b) => b.rate - a.rate)[0]?.reg || '';
+
+      // Eligible at-risk active accounts (score >= 40)
+      const targetAtRisk = scoredAccounts.filter(a => {
+        if (a.risk_score < 40) return false;
+        if (targetScope === 'HOTSPOT' && worstRegion) return a.region === worstRegion;
+        return true;
+      });
+
+      // Diminishing-returns retention capture curve: reallocating 20% captures ~42% of targeted at-risk churn; 50% captures ~68%
+      const captureEfficiency = reallocPct === 0 ? 0 : Math.min(0.72, (reallocPct / 50) * 0.68 + 0.06);
+
+      let expectedSavedUsersFloat = 0;
+      let expectedSavedMrr = 0;
+
+      targetAtRisk.forEach(acc => {
+        const baselineChurnProb = acc.risk_score / 100;
+        const savedProb = baselineChurnProb * captureEfficiency;
+        expectedSavedUsersFloat += savedProb;
+        expectedSavedMrr += savedProb * acc.mrr;
+      });
+
+      const savedUsers = Math.round(expectedSavedUsersFloat);
+      const totalScoped = scoped.length;
+      const currentCanceled = scoped.filter(r => r.status === 'Churned').length;
+      const currentChurnPct = totalScoped > 0 ? (currentCanceled / totalScoped) * 100 : 0;
+      const churnPtsReduction = totalScoped > 0 ? (expectedSavedUsersFloat / totalScoped) * 100 : 0;
+      const projectedChurnPct = Math.max(0, currentChurnPct - churnPtsReduction);
+      const preservedArr = Math.round(expectedSavedMrr * 12);
+
+      document.getElementById('simSavedUsers').textContent = `+${savedUsers}`;
+      document.getElementById('simChurnReduction').textContent = `-${churnPtsReduction.toFixed(1)} pts`;
+      document.getElementById('simNewChurnRate').textContent = `Projected: ${projectedChurnPct.toFixed(1)}%`;
+      document.getElementById('simPreservedArr').textContent = `$${preservedArr.toLocaleString()}`;
+    }
+
+    let currentExportableWatchlist = [];
+
+    function renderWatchlistTable(scoredAccounts) {
+      // Filter by risk pill
+      let list = scoredAccounts.filter(a => {
+        if (watchlistRiskFilter === 'HIGH') return a.risk_score >= 70;
+        if (watchlistRiskFilter === 'HIGH_MED') return a.risk_score >= 40;
+        return true;
+      });
+
+      // Sort
+      list.sort((a, b) => {
+        const valA = a[watchlistSort.key];
+        const valB = b[watchlistSort.key];
+        if (typeof valA === 'number' && typeof valB === 'number') {
+          return watchlistSort.asc ? valA - valB : valB - valA;
+        }
+        return watchlistSort.asc
+          ? String(valA).localeCompare(String(valB))
+          : String(valB).localeCompare(String(valA));
+      });
+
+      currentExportableWatchlist = list;
+
+      const tbody = document.getElementById('watchlistTableBody');
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr>
+          <td colspan="7" class="py-6 text-center text-xs text-slate-500">
+            No active subscribers match the selected risk threshold and global slicers.
+          </td>
+        </tr>`;
+      } else {
+        tbody.innerHTML = list.map(row => {
+          let pillClass = 'bg-emerald-50 text-[#16A34A] border-emerald-200';
+          let riskTag = 'LOW';
+          if (row.risk_score >= 70) {
+            pillClass = 'bg-red-50 text-[#DC2626] border-red-200';
+            riskTag = 'HIGH';
+          } else if (row.risk_score >= 40) {
+            pillClass = 'bg-amber-50 text-[#D97706] border-amber-200';
+            riskTag = 'MED';
+          }
+
+          return `<tr class="hover:bg-slate-50/80 transition">
+            <td class="py-2 px-3 font-mono font-bold text-slate-900">${row.customer_id}</td>
+            <td class="py-2 px-3 font-medium text-slate-700">${row.region}</td>
+            <td class="py-2 px-3 font-semibold text-slate-800">${row.tier}</td>
+            <td class="py-2 px-3">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${pillClass}">
+                ${row.risk_score} <span class="text-[9px] opacity-80">${riskTag}</span>
+              </span>
+            </td>
+            <td class="py-2 px-3 text-slate-700">${row.risk_driver}</td>
+            <td class="py-2 px-3 text-right font-bold text-slate-900">$${row.mrr.toLocaleString()}/mo</td>
+            <td class="py-2 px-3 text-slate-600">${row.recommended_action}</td>
+          </tr>`;
+        }).join('');
+      }
+
+      document.getElementById('watchlistFooter').innerHTML = `
+        <span>Showing <strong>${list.length}</strong> prioritized active accounts</span>
+        <span>Click column headers to sort &bull; Export generates ready-to-action CRM CSV</span>
+      `;
+    }
+
+    // ============================================================================
+    // 7. EVENT LISTENERS & CSV EXPORT / IMPORT WIRING
+    // ============================================================================
+    document.getElementById('globalRegionFilter').addEventListener('change', (e) => {
+      globalFilters.region = e.target.value;
+      refreshAllViews();
+    });
+
+    document.getElementById('globalTierFilter').addEventListener('change', (e) => {
+      globalFilters.tier = e.target.value;
+      refreshAllViews();
+    });
+
+    document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+      globalFilters.region = 'All';
+      globalFilters.tier = 'All';
+      document.getElementById('globalRegionFilter').value = 'All';
+      document.getElementById('globalTierFilter').value = 'All';
+      refreshAllViews();
+    });
+
+    // Tab 2 Interactive Sliders
+    ['weightSegment', 'weightUsage', 'weightFriction', 'reallocationSlider', 'simTargetRegion'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        if (activeRecords.length > 0) {
+          renderTab2PredictiveScoring(getScopedRecords());
+        }
+      });
+    });
+
+    // Risk Filter Pills
+    document.querySelectorAll('.risk-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        watchlistRiskFilter = btn.getAttribute('data-riskfilter');
+        document.querySelectorAll('.risk-pill').forEach(b => {
+          b.className = 'risk-pill px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer';
+        });
+        btn.className = 'risk-pill px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-xs cursor-pointer';
+        if (activeRecords.length > 0) renderTab2PredictiveScoring(getScopedRecords());
+      });
+    });
+
+    // Table Column Sorting
+    document.querySelectorAll('th.sortable').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (watchlistSort.key === key) {
+          watchlistSort.asc = !watchlistSort.asc;
+        } else {
+          watchlistSort.key = key;
+          watchlistSort.asc = key === 'customer_id' || key === 'region' || key === 'tier';
+        }
+        if (activeRecords.length > 0) renderTab2PredictiveScoring(getScopedRecords());
+      });
+    });
+
+    // Export High-Risk Watchlist CSV
+    document.getElementById('exportWatchlistBtn').addEventListener('click', () => {
+      if (currentExportableWatchlist.length === 0) {
+        showAlert('No accounts in the current watchlist view to export.', 'error');
+        return;
+      }
+      const csvData = currentExportableWatchlist.map(r => ({
+        Customer_ID: r.customer_id,
+        Region: r.region,
+        Product_Tier: r.tier,
+        Risk_Score: r.risk_score,
+        Primary_Risk_Driver: r.risk_driver,
+        Monthly_Revenue_USD: r.mrr,
+        Recommended_Retention_Action: r.recommended_action
+      }));
+      const csvString = Papa.unparse(csvData);
+      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `CloudSync_Q4_High_Risk_Watchlist_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showAlert(`Exported ${csvData.length} prioritized active accounts to CSV.`, 'success');
+    });
+
+    // Load Sample 105-Record Q3 Data
+    document.getElementById('loadSampleBtn').addEventListener('click', () => {
+      const sampleRows = buildSample105Records();
+      const headers = Object.keys(sampleRows[0]);
+      ingestDataset(sampleRows, headers, 'Sample_Q3_105_Transactions.csv', true);
+      showAlert('Loaded 105-record Q3 sample benchmark dataset. Upload your own CSV anytime to override.', 'success');
+    });
+
+    // Download Sample CSV File
+    document.getElementById('downloadSampleLink').addEventListener('click', (e) => {
+      e.preventDefault();
+      const sampleRows = buildSample105Records();
+      const csvString = Papa.unparse(sampleRows);
+      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'CloudSync_Q3_Sample_105_Records.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    // File Upload & Drag-and-Drop Handling via PapaParse
+    function handleCsvFile(file) {
+      if (!file) return;
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          try {
+            if (!results.data || results.data.length === 0) {
+              throw new Error('The uploaded CSV file contains no data rows.');
+            }
+            const headers = results.meta.fields || Object.keys(results.data[0]);
+            ingestDataset(results.data, headers, file.name, false);
+            showAlert(`Successfully parsed ${activeRecords.length} records from "${file.name}". All metrics recalculated dynamically.`, 'success');
+          } catch (err) {
+            showAlert(`CSV Ingestion Error: ${err.message}`, 'error');
+          }
+        },
+        error: function(err) {
+          showAlert(`Failed to read CSV file: ${err.message}`, 'error');
+        }
+      });
+    }
+
+    const fileInput = document.getElementById('csvFileInput');
+    document.getElementById('browseCsvBtn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      handleCsvFile(e.target.files[0]);
+      fileInput.value = '';
+    });
+
+    const dropZone = document.getElementById('dropZone');
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-active');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('drag-active');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-active');
+      const file = e.dataTransfer.files[0];
+      if (file) handleCsvFile(file);
+    });
+  </script>
+</body>
+</html>
